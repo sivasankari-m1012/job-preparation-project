@@ -18,9 +18,28 @@
     <header>
         <h1>AI Job Interview Platform</h1>
         <p>Track applications and prepare for interviews</p>
+        <div id="userBar" class="user-bar" hidden>
+            <span id="userEmail"></span>
+            <button type="button" id="logoutButton" class="secondary">Log out</button>
+        </div>
     </header>
 
-    <div class="container">
+    <section id="authSection" class="auth-card" hidden>
+        <h2 id="authTitle">Log in</h2>
+        <form id="authForm">
+            <input type="email" id="authEmail" placeholder="Email" autocomplete="email" required>
+            <input type="password" id="authPassword" placeholder="Password (min 8 characters)"
+                   autocomplete="current-password" minlength="8" maxlength="128" required>
+            <button type="submit" id="authSubmit">Log in</button>
+        </form>
+        <div id="authMessage" role="alert" class="auth-message" hidden></div>
+        <p class="auth-switch">
+            <span id="authSwitchText">New here?</span>
+            <a href="#" id="authSwitchLink">Create an account</a>
+        </p>
+    </section>
+
+    <div class="container" id="app" hidden>
 
         <section class="add-job">
 
@@ -68,8 +87,8 @@
                         Selected
                     </option>
 
-                    <option value="Rejected">
-                        Rejected
+                    <option value="Good things takes time ">
+                        Good things takes time
                     </option>
 
                 </select>
@@ -116,6 +135,16 @@
 
             <div id="jobs"></div>
 
+        </section>
+
+
+        <section id="practiceSection" class="practice" hidden>
+            <div class="prep-header">
+                <h2 id="practiceTitle">Practice Interview</h2>
+            </div>
+            <p class="practice-hint" id="practiceHint"></p>
+            <button type="button" id="practiceGenerate">Generate questions</button>
+            <div id="practiceQuestions"></div>
         </section>
 
 

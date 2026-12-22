@@ -2,12 +2,16 @@ import os
 from datetime import date
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from functools import wraps
+
+from flask import Flask, abort, jsonify, render_template, request, session
 from sqlalchemy import func, or_
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
-from models import STATUSES, Job, StatusHistory, db
+from ai import register_ai_routes
+from models import STATUSES, Job, StatusHistory, User, db
+
 
 # <project root>/instance/jobs.db  - same place no matter which folder you start Flask from.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +49,19 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
 
+    # Flask pre-defines SECRET_KEY as None, so setdefault() would not work here.
+    if not app.config.get("SECRET_KEY"):
+        app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-me")
+        if not app.debug and not app.testing and "SECRET_KEY" not in os.environ:
+            app.logger.warning("SECRET_KEY is not set - using an insecure development key.")
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    # Set SESSION_COOKIE_SECURE=1 when serving over HTTPS (production).
+    app.config["SESSION_COOKIE_SECURE"] = os.environ.get("SESSION_COOKIE_SECURE") == "1"
+
+    register_auth_routes(app)
     register_routes(app)
+    register_ai_routes(app, login_required, get_own_job_or_404)
     register_error_handlers(app)
     return app
 
@@ -148,6 +164,116 @@ def commit_or_500():
         return jsonify({"error": "Database error, nothing was saved"}), 500
 
 
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify({"error": "Login required"}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def get_own_job_or_404(job_id):
+    """Someone else's job looks exactly like a missing job (404) - no information leak."""
+    job = db.session.get(Job, job_id)
+    if job is None or job.user_id != session["user_id"]:
+        abort(404, description="Job not found")
+    return job
+
+
+def validate_credentials(data):
+    errors = {}
+    email = data.get("email")
+    password = data.get("password")
+
+    if not isinstance(email, str) or not email.strip():
+        errors["email"] = "is required"
+    else:
+        email = email.strip().lower()
+        if len(email) > 255 or "@" not in email or "." not in email.split("@")[-1]:
+            errors["email"] = "must be a valid email address"
+
+    if not isinstance(password, str) or not password:
+        errors["password"] = "is required"
+    elif len(password) < 8:
+        errors["password"] = "must be at least 8 characters"
+    elif len(password) > 128:
+        errors["password"] = "must be at most 128 characters"
+
+    return email, password, errors
+
+
+def register_auth_routes(app):
+    @app.post("/api/register")
+    def register():
+        data = read_json_object()
+        if data is None:
+            return bad_request(message="A JSON object body is required")
+
+        email, password, errors = validate_credentials(data)
+        if errors:
+            return bad_request(errors)
+
+        if db.session.scalar(db.select(User).where(User.email == email)):
+            return jsonify({"error": "Email already registered"}), 409
+
+        is_first_user = db.session.scalar(db.select(func.count(User.id))) == 0
+        user = User(email=email)
+        user.set_password(password)
+        db.session.add(user)
+
+        try:
+            db.session.flush()
+            if is_first_user:
+                # Account varaadhukku munnadi save aana jobs, first user-oda aagum.
+                db.session.execute(
+                    db.update(Job).where(Job.user_id.is_(None)).values(user_id=user.id)
+                )
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({"error": "Email already registered"}), 409
+        except SQLAlchemyError:
+            db.session.rollback()
+            return jsonify({"error": "Database error, nothing was saved"}), 500
+
+        session.clear()
+        session["user_id"] = user.id
+        return jsonify({"email": user.email}), 201
+
+    @app.post("/api/login")
+    def login():
+        data = read_json_object()
+        if data is None:
+            return bad_request(message="A JSON object body is required")
+
+        email = str(data.get("email", "")).strip().lower()
+        password = data.get("password")
+        user = db.session.scalar(db.select(User).where(User.email == email))
+
+        # Email illaadhadhukkum, thappu password-kkum ore message.
+        if user is None or not isinstance(password, str) or not user.check_password(password):
+            return jsonify({"error": "Invalid email or password"}), 401
+
+        session.clear()
+        session["user_id"] = user.id
+        return jsonify({"email": user.email})
+
+    @app.post("/api/logout")
+    def logout():
+        session.clear()
+        return jsonify({"message": "Logged out"})
+
+    @app.get("/api/me")
+    @login_required
+    def me():
+        user = db.session.get(User, session["user_id"])
+        if user is None:
+            session.clear()
+            return jsonify({"error": "Login required"}), 401
+        return jsonify({"email": user.email})
+
+
 # -------------------------------------------------------------------- routes
 
 def register_routes(app):
@@ -156,8 +282,9 @@ def register_routes(app):
         return render_template("index.html")
 
     @app.get("/api/jobs")
+    @login_required
     def list_jobs():
-        query = db.select(Job)
+        query = db.select(Job).where(Job.user_id == session["user_id"])
 
         status = request.args.get("status", "").strip()
         if status:
@@ -181,6 +308,7 @@ def register_routes(app):
         return jsonify([job.to_dict() for job in jobs])
 
     @app.post("/api/jobs")
+    @login_required
     def create_job():
         data = read_json_object()
         if data is None:
@@ -190,7 +318,7 @@ def register_routes(app):
         if errors:
             return bad_request(errors)
 
-        job = Job(**clean)
+        job = Job(user_id=session["user_id"], **clean)
         job.history.append(StatusHistory(from_status=None, to_status=job.status))
         db.session.add(job)
         failure = commit_or_500()
@@ -199,12 +327,13 @@ def register_routes(app):
         return jsonify({"message": "Job application created", "job": job.to_dict()}), 201
 
     @app.get("/api/jobs/<int:job_id>")
+    @login_required
     def get_job(job_id):
-        job = db.get_or_404(Job, job_id, description="Job not found")
+        job = get_own_job_or_404(job_id)
         return jsonify(job.to_dict(include_history=True))
 
     def update_job(job_id, partial):
-        job = db.get_or_404(Job, job_id, description="Job not found")
+        job = get_own_job_or_404(job_id)
         data = read_json_object()
         if data is None:
             return bad_request(message="A JSON object body is required")
@@ -225,16 +354,19 @@ def register_routes(app):
         return jsonify({"message": "Job updated successfully", "job": job.to_dict()})
 
     @app.patch("/api/jobs/<int:job_id>")
+    @login_required
     def patch_job(job_id):
         return update_job(job_id, partial=True)
 
     @app.put("/api/jobs/<int:job_id>")
+    @login_required
     def replace_job(job_id):
         return update_job(job_id, partial=False)
 
     @app.delete("/api/jobs/<int:job_id>")
+    @login_required
     def delete_job(job_id):
-        job = db.get_or_404(Job, job_id, description="Job not found")
+        job = get_own_job_or_404(job_id)
         db.session.delete(job)
         failure = commit_or_500()
         if failure:
@@ -242,9 +374,12 @@ def register_routes(app):
         return jsonify({"message": "Job deleted successfully"})
 
     @app.get("/api/stats")
+    @login_required
     def stats():
         rows = db.session.execute(
-            db.select(Job.status, func.count(Job.id)).group_by(Job.status)
+            db.select(Job.status, func.count(Job.id))
+            .where(Job.user_id == session["user_id"])
+            .group_by(Job.status)
         ).all()
         by_status = {status: 0 for status in STATUSES}
         by_status.update({status: count for status, count in rows})

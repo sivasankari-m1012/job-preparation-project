@@ -330,3 +330,18 @@ textarea:focus {
         grid-template-columns: 1fr;
     }
 }
+
+/* ---------- auth + AI practice ---------- */
+.user-bar { margin-top: 12px; display: flex; gap: 12px; justify-content: center; align-items: center; color: #d1d5db; }
+.auth-card { background: white; max-width: 380px; margin: 40px auto; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08); }
+.auth-card[hidden], .practice[hidden], .user-bar[hidden], .auth-message[hidden] { display: none; }
+.auth-card form { display: flex; flex-direction: column; gap: 10px; margin: 15px 0; }
+.auth-card input { padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; }
+.auth-message { background: #fee2e2; color: #991b1b; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; }
+.auth-switch { font-size: 14px; color: #555; }
+.practice { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08); margin-top: 30px; }
+.practice-hint { color: #555; margin: 8px 0 14px; }
+.practice-question { border-top: 1px solid #e5e7eb; padding: 16px 0; }
+.practice-question textarea { width: 100%; margin: 10px 0; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-family: inherit; }
+.practice-result { margin-top: 12px; background: #f4f6f8; padding: 12px 16px; border-radius: 8px; }
+.practice-score { font-size: 20px; font-weight: bold; }

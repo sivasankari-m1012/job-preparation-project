@@ -1,5 +1,6 @@
 Flask>=3.1,<4
 Flask-SQLAlchemy>=3.1,<4
+anthropic>=0.40        # AI interview practice (optional at runtime: works without an API key)
 pytest>=8
 
 # Only needed when you switch DATABASE_URL to PostgreSQL:

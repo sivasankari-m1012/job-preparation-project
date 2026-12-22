@@ -24,7 +24,17 @@ NEW_COLUMNS = {
     "deadline": "DATE",
     "created_at": "DATETIME",
     "updated_at": "DATETIME",
+    "user_id": "INTEGER REFERENCES users (id) ON DELETE CASCADE",
 }
+
+USERS_TABLE = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER NOT NULL PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at DATETIME NOT NULL
+)
+"""
 
 HISTORY_TABLE = """
 CREATE TABLE IF NOT EXISTS status_history (
@@ -53,6 +63,8 @@ def main(db_path):
         if not existing:
             sys.exit("No 'job' table found. Start the app once to create a fresh database.")
 
+        con.execute(USERS_TABLE)   # must exist before job.user_id can reference it
+
         for column, sql_type in NEW_COLUMNS.items():
             if column not in existing:
                 con.execute(f"ALTER TABLE job ADD COLUMN {column} {sql_type}")
@@ -65,6 +77,7 @@ def main(db_path):
         con.execute("CREATE INDEX IF NOT EXISTS ix_status_history_job_id ON status_history (job_id)")
         con.execute("CREATE INDEX IF NOT EXISTS ix_job_company ON job (company)")
         con.execute("CREATE INDEX IF NOT EXISTS ix_job_status ON job (status)")
+        con.execute("CREATE INDEX IF NOT EXISTS ix_job_user_id ON job (user_id)")
 
         added = con.execute(
             """

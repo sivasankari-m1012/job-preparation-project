@@ -12,16 +12,20 @@ SQLAlchemy database layer, and a vanilla JavaScript front end.
 - Company preparation kits (TCS, Cargill, Infosys, Wipro)
 - Server-side validation with clear error messages, JSON errors on every `/api` route
 
+- **User accounts**: register / login / logout (hashed passwords, session cookie); every user sees only their own applications
+- **AI interview practice**: per-application "Practice Interview" - Claude generates role-specific questions, scores your typed answer (1-10) with strengths, improvements and a stronger-answer outline. Works without a key too (built-in fallback questions)
+
 ## Tech stack
 
-Python · Flask · Flask-SQLAlchemy / SQLAlchemy · SQLite (default) or PostgreSQL · JavaScript · pytest
+Python · Flask · Flask-SQLAlchemy / SQLAlchemy · SQLite (default) or PostgreSQL · Anthropic API · JavaScript · pytest
 
 ## Database design
 
 ```
-job (1) ──────< status_history (many)
+users (1) ──< job (1) ──< status_history (many)
 
-job             id PK · company · role · status · location · url · notes
+users           id PK · email UNIQUE · password_hash · created_at
+job             id PK · user_id FK → users.id (ON DELETE CASCADE) · company · role · status · location · url · notes
                 deadline · created_at · updated_at
 status_history  id PK · job_id FK → job.id (ON DELETE CASCADE)
                 from_status · to_status · changed_at
@@ -41,7 +45,8 @@ pip install -r requirements.txt
 python backend/app.py
 ```
 
-Open http://127.0.0.1:5000. The SQLite file is created at `instance/jobs.db`
+Optional: copy `.env.example` values into your environment (`SECRET_KEY`, `ANTHROPIC_API_KEY`).
+Open http://127.0.0.1:5000, create an account, and add your first application. The SQLite file is created at `instance/jobs.db`
 (same place wherever you start the app from). Debug mode is off unless you set `FLASK_DEBUG=1`.
 
 ### Use PostgreSQL instead
@@ -74,6 +79,12 @@ Adds the new columns and the history table, keeps your rows, and writes `jobs.db
 | PUT | `/api/jobs/<id>` | Full replace (`company`, `role`, `status` required) |
 | DELETE | `/api/jobs/<id>` | Delete job and its history |
 | GET | `/api/stats` | Total and count per status |
+| POST | `/api/register` · `/api/login` · `/api/logout` | Account session (JSON `email`, `password` min 8 chars) |
+| GET | `/api/me` | Current user |
+| POST | `/api/jobs/<id>/interview/questions` | AI questions for that job (`count` 1-10); falls back to a static bank |
+| POST | `/api/jobs/<id>/interview/feedback` | Score + feedback for `question` / `answer` (503 if AI unavailable) |
+
+All `/api/jobs*` and `/api/stats` routes require login (401 otherwise). Another user's job returns 404.
 
 Errors are JSON: `400 {"error": "Validation failed", "details": {"company": "cannot be blank"}}`,
 `404 {"error": "Job not found"}`.
@@ -84,11 +95,12 @@ Errors are JSON: `400 {"error": "Validation failed", "details": {"company": "can
 python -m pytest
 ```
 
-Covers create/read/update/delete, validation, filtering and sorting, status history,
-cascade delete, stats, and that data survives an app restart.
+Covers CRUD, validation, filtering and sorting, status history, cascade delete, stats,
+persistence, authentication, per-user data isolation, and the AI endpoints (with a fake client - no API key or network needed).
 
 ## Roadmap
 
-- User accounts (register/login) with per-user applications
+- Save interview scores per question and chart progress over time
+- Flask-Migrate (Alembic) migrations, rate limiting on AI endpoints
+- Docker + GitHub Actions CI, deployment (gunicorn + hosted PostgreSQL)
 - React front end
-- Deployment (gunicorn + hosted PostgreSQL)

@@ -7,3 +7,6 @@ instance/
 *.db
 *.db.bak
 .env
+.vscode/
+.postman/
+postman/

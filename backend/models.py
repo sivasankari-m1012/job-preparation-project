@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import CheckConstraint, Index, event
 from sqlalchemy.engine import Engine
+from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
 
@@ -43,10 +44,28 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _record):
         cursor.close()
 
 
+class User(db.Model):
+    __tablename__ = "users"          # "user" is reserved in PostgreSQL
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(255), nullable=False, unique=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    jobs = db.relationship("Job", back_populates="user", cascade="all, delete-orphan")
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
 class Job(db.Model):
     __tablename__ = "job"
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), index=True)
     company = db.Column(db.String(100), nullable=False, index=True)
     role = db.Column(db.String(100), nullable=False)
     status = db.Column(db.String(50), nullable=False, default="Applied")
@@ -61,6 +80,7 @@ class Job(db.Model):
         db.DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
 
+    user = db.relationship("User", back_populates="jobs")
     history = db.relationship(
         "StatusHistory",
         back_populates="job",
